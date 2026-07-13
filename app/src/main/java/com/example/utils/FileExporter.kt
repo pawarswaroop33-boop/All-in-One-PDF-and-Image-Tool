@@ -42,9 +42,9 @@ object FileExporter {
         }
         canvas.drawRect(0f, 0f, 595f, 842f, bgPaint)
 
-        // Coordinates scale factor (Compose UI canvas is typically assumed around 400x600 px bounds)
-        val scaleX = 595f / 400f
-        val scaleY = 842f / 600f
+        // Coordinates scale factor (Compose UI canvas is now standardized at 360x540 bounds to prevent layout distortion)
+        val scaleX = 595f / 360f
+        val scaleY = 842f / 540f
 
         // 2. Draw Captured / Positioned Image blocks
         pageData.imageBlocks.forEach { block ->
@@ -105,6 +105,49 @@ object FileExporter {
         pdfDocument.close()
 
         return cacheFile
+    }
+
+    /**
+     * Exports a Bitmap (such as an upscaled image or background cutout) to the public system downloads directory.
+     */
+    fun exportBitmapToPublicDownloads(context: Context, bitmap: android.graphics.Bitmap, displayName: String, mimeType: String): Uri? {
+        val resolver = context.contentResolver
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val contentValues = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, displayName)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DocuSmart")
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
+            if (uri != null) {
+                try {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        val format = if (mimeType.contains("png")) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG
+                        bitmap.compress(format, 100, out)
+                    }
+                    return uri
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        } else {
+            // Android 9 and below
+            val publicDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "DocuSmart")
+            if (!publicDir.exists()) {
+                publicDir.mkdirs()
+            }
+            val destFile = File(publicDir, displayName)
+            try {
+                destFile.outputStream().use { out ->
+                    val format = if (mimeType.contains("png")) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG
+                    bitmap.compress(format, 100, out)
+                }
+                return Uri.fromFile(destFile)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+        return null
     }
 
     /**

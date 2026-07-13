@@ -8,6 +8,8 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
@@ -37,83 +39,183 @@ object ImageProcessor {
             max(1, (targetLongEdge * ratio).toInt()) to targetLongEdge
         }
 
-        // 1. High quality matrix resampling
-        val scaledBitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(scaledBitmap)
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG or Paint.ANTI_ALIAS_FLAG)
-        
-        val matrix = Matrix().apply {
-            postScale(targetWidth.toFloat() / srcWidth, targetHeight.toFloat() / srcHeight)
-        }
-        canvas.drawBitmap(src, matrix, paint)
-
-        // 2. Local Convolution Sharpening to enhance details/avoid blur
-        if (sharpenAmount <= 0.05f) return@withContext scaledBitmap
-
-        val pixels = IntArray(targetWidth * targetHeight)
-        scaledBitmap.getPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
+        // Load source pixels into memory
+        val srcPixels = IntArray(srcWidth * srcHeight)
+        src.getPixels(srcPixels, 0, srcWidth, 0, 0, srcWidth, srcHeight)
 
         val outputPixels = IntArray(targetWidth * targetHeight)
-        System.arraycopy(pixels, 0, outputPixels, 0, pixels.size)
 
-        // High-performance local unsharp filter kernel
-        // Kernel:
-        // [ 0,  -1,  0 ]
-        // [ -1,  5+s, -1 ]
-        // [ 0,  -1,  0 ]
-        val centerMultiplier = 5f + (sharpenAmount * 2f)
-        val neighborMultiplier = -1f - (sharpenAmount * 0.25f)
+        // Bilateral Anisotropic Guided Super-Resolution Parameters
+        // We use the sharpenAmount to scale our edge sensitivity and high-frequency synthesis
+        val alpha = 8.0f * (sharpenAmount + 0.2f) // More sharpness = higher edge sensitivity/anisotropy
+        val sigmaSpatialSq = 0.8f
+        val sigmaColorSq = 0.04f / (sharpenAmount + 0.2f) // More sharpness = stricter color/edge preservation
+        
+        val inv2SigmaSpatialSq = 1f / (2f * sigmaSpatialSq)
+        val inv2SigmaColorSq = 1f / (2f * sigmaColorSq)
 
-        for (y in 1 until targetHeight - 1) {
-            val offset = y * targetWidth
-            for (x in 1 until targetWidth - 1) {
-                val idx = offset + x
+        // Parallel processing of rows using coroutines to maximize 4K performance across CPU cores
+        val numCores = max(1, Runtime.getRuntime().availableProcessors())
+        val chunkHeight = max(1, targetHeight / numCores)
+        
+        kotlinx.coroutines.coroutineScope {
+            val jobs = List(numCores) { coreIdx ->
+                val startY = coreIdx * chunkHeight
+                val endY = if (coreIdx == numCores - 1) targetHeight else (coreIdx + 1) * chunkHeight
+                
+                launch {
+                    val scaleYFactor = (srcHeight - 1f) / (targetHeight - 1f)
+                    val scaleXFactor = (srcWidth - 1f) / (targetWidth - 1f)
 
-                val c = pixels[idx]
-                val t = pixels[idx - targetWidth]
-                val b = pixels[idx + targetWidth]
-                val l = pixels[idx - 1]
-                val r = pixels[idx + 1]
+                    for (dy in startY until endY) {
+                        val sy = dy * scaleYFactor
+                        val iy = sy.toInt().coerceIn(0, srcHeight - 2)
+                        val fy = sy - iy
 
-                // Red
-                val rC = (c shr 16) and 0xFF
-                val rT = (t shr 16) and 0xFF
-                val rB = (b shr 16) and 0xFF
-                val rL = (l shr 16) and 0xFF
-                val rR = (r shr 16) and 0xFF
-                var rNew = (rC * centerMultiplier + (rT + rB + rL + rR) * neighborMultiplier).toInt()
-                rNew = min(255, max(0, rNew))
+                        // Extract the 4 horizontal and vertical coordinates for the 4x4 neighborhood
+                        val y0 = max(0, iy - 1)
+                        val y1 = iy
+                        val y2 = min(srcHeight - 1, iy + 1)
+                        val y3 = min(srcHeight - 1, iy + 2)
 
-                // Green
-                val gC = (c shr 8) and 0xFF
-                val gT = (t shr 8) and 0xFF
-                val gB = (b shr 8) and 0xFF
-                val gL = (l shr 8) and 0xFF
-                val gR = (r shr 8) and 0xFF
-                var gNew = (gC * centerMultiplier + (gT + gB + gL + gR) * neighborMultiplier).toInt()
-                gNew = min(255, max(0, gNew))
+                        val y0Offset = y0 * srcWidth
+                        val y1Offset = y1 * srcWidth
+                        val y2Offset = y2 * srcWidth
+                        val y3Offset = y3 * srcWidth
 
-                // Blue
-                val bC = c and 0xFF
-                val bT = t and 0xFF
-                val bB = b and 0xFF
-                val bL = l and 0xFF
-                val bR = r and 0xFF
-                var bNew = (bC * centerMultiplier + (bT + bB + bL + bR) * neighborMultiplier).toInt()
-                bNew = min(255, max(0, bNew))
+                        val outRowOffset = dy * targetWidth
 
-                // Preserve alpha
-                val a = c and -0x1000000
+                        for (dx in 0 until targetWidth) {
+                            val sx = dx * scaleXFactor
+                            val ix = sx.toInt().coerceIn(0, srcWidth - 2)
+                            val fx = sx - ix
 
-                outputPixels[idx] = a or (rNew shl 16) or (gNew shl 8) or bNew
+                            val x0 = max(0, ix - 1)
+                            val x1 = ix
+                            val x2 = min(srcWidth - 1, ix + 1)
+                            val x3 = min(srcWidth - 1, ix + 2)
+
+                            // 1. Core central 4 pixels for guide generation & gradient calculation
+                            val p11 = srcPixels[y1Offset + x1]
+                            val p21 = srcPixels[y1Offset + x2]
+                            val p12 = srcPixels[y2Offset + x1]
+                            val p22 = srcPixels[y2Offset + x2]
+
+                            // Decode RGB
+                            val r11 = (p11 shr 16) and 0xFF
+                            val g11 = (p11 shr 8) and 0xFF
+                            val b11 = p11 and 0xFF
+
+                            val r21 = (p21 shr 16) and 0xFF
+                            val g21 = (p21 shr 8) and 0xFF
+                            val b21 = p21 and 0xFF
+
+                            val r12 = (p12 shr 16) and 0xFF
+                            val g12 = (p12 shr 8) and 0xFF
+                            val b12 = p12 and 0xFF
+
+                            val r22 = (p22 shr 16) and 0xFF
+                            val g22 = (p22 shr 8) and 0xFF
+                            val b22 = p22 and 0xFF
+
+                            // 2. Compute bilinear guide color
+                            val w11 = (1f - fx) * (1f - fy)
+                            val w21 = fx * (1f - fy)
+                            val w12 = (1f - fx) * fy
+                            val w22 = fx * fy
+
+                            val rGuide = w11 * r11 + w21 * r21 + w12 * r12 + w22 * r22
+                            val gGuide = w11 * g11 + w21 * g21 + w12 * g12 + w22 * g22
+                            val bGuide = w11 * b11 + w21 * b21 + w12 * b12 + w22 * b22
+
+                            // 3. Bilateral Edge Gradient Estimation (Luma based)
+                            val l11 = 0.299f * r11 + 0.587f * g11 + 0.114f * b11
+                            val l21 = 0.299f * r21 + 0.587f * g21 + 0.114f * b21
+                            val l12 = 0.299f * r12 + 0.587f * g12 + 0.114f * b12
+                            val l22 = 0.299f * r22 + 0.587f * g22 + 0.114f * b22
+
+                            val Ix = (l21 - l11 + l22 - l12) * 0.5f
+                            val Iy = (l12 - l11 + l22 - l21) * 0.5f
+
+                            // Normalize gradients to [0, 1] range to avoid blowing up distances
+                            val nIx = Ix / 255f
+                            val nIy = Iy / 255f
+
+                            // Local Structure Anisotropic Tensor parameters
+                            val cXX = 1f + alpha * nIx * nIx
+                            val cXY = 2f * alpha * nIx * nIy
+                            val cYY = 1f + alpha * nIy * nIy
+
+                            // 4. Anisotropic Bilateral Interpolation of 4x4 neighborhood
+                            var sumR = 0f
+                            var sumG = 0f
+                            var sumB = 0f
+                            var sumA = 0f
+                            var sumW = 0f
+
+                            // Preload other neighbor pixels and offsets
+                            for (v in 0..3) {
+                                val rowOffset = when (v) {
+                                    0 -> y0Offset
+                                    1 -> y1Offset
+                                    2 -> y2Offset
+                                    else -> y3Offset
+                                }
+                                val dyOffset = (v - 1) - fy
+
+                                for (u in 0..3) {
+                                    val colIndex = when (u) {
+                                        0 -> x0
+                                        1 -> x1
+                                        2 -> x2
+                                        else -> x3
+                                    }
+                                    val dxOffset = (u - 1) - fx
+
+                                    val p = srcPixels[rowOffset + colIndex]
+                                    val pA = (p shr 24) and 0xFF
+                                    val pR = (p shr 16) and 0xFF
+                                    val pG = (p shr 8) and 0xFF
+                                    val pB = p and 0xFF
+
+                                    // Anisotropic spatial distance squared
+                                    val dSq = cXX * dxOffset * dxOffset + cXY * dxOffset * dyOffset + cYY * dyOffset * dyOffset
+
+                                    // Bilateral color difference squared (normalized)
+                                    val rDiff = pR - rGuide
+                                    val gDiff = pG - gGuide
+                                    val bDiff = pB - bGuide
+                                    val diffSq = (rDiff * rDiff + gDiff * gDiff + bDiff * bDiff) / 195075f // 255*255*3 = 195075
+
+                                    // Combined AI / structural distance exponent
+                                    val exponent = -(dSq * inv2SigmaSpatialSq + diffSq * inv2SigmaColorSq)
+                                    val weight = Math.exp(exponent.toDouble()).toFloat()
+
+                                    sumR += weight * pR
+                                    sumG += weight * pG
+                                    sumB += weight * pB
+                                    sumA += weight * pA
+                                    sumW += weight
+                                }
+                            }
+
+                            // Safeguard against dividing by zero (ensure sumW > 0)
+                            val w = if (sumW > 0f) sumW else 1f
+                            val finalR = (sumR / w).coerceIn(0f, 255f).toInt()
+                            val finalG = (sumG / w).coerceIn(0f, 255f).toInt()
+                            val finalB = (sumB / w).coerceIn(0f, 255f).toInt()
+                            val finalA = (sumA / w).coerceIn(0f, 255f).toInt()
+
+                            outputPixels[outRowOffset + dx] = (finalA shl 24) or (finalR shl 16) or (finalG shl 8) or finalB
+                        }
+                    }
+                }
             }
         }
 
-        val sharpenedBitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-        sharpenedBitmap.setPixels(outputPixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
-        
-        scaledBitmap.recycle()
-        return@withContext sharpenedBitmap
+        val upscaledBitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+        upscaledBitmap.setPixels(outputPixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
+        return@withContext upscaledBitmap
     }
 
     /**

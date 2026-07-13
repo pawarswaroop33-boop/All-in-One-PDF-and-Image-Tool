@@ -400,6 +400,26 @@ class SuiteViewModel(application: Application) : AndroidViewModel(application) {
         _pdfCanvas.value = current.copy(imageBlocks = newList)
     }
 
+    fun downloadBitmapToDevice(context: android.content.Context, bitmap: Bitmap, prefix: String, onComplete: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val displayName = "${prefix}_${System.currentTimeMillis() / 1000}.png"
+                val uri = com.example.utils.FileExporter.exportBitmapToPublicDownloads(context, bitmap, displayName, "image/png")
+                withContext(Dispatchers.Main) {
+                    if (uri != null) {
+                        onComplete("Successfully downloaded '$displayName' to Downloads/DocuSmart!")
+                    } else {
+                        onComplete("Failed to download image.")
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onComplete("Download error: ${e.message}")
+                }
+            }
+        }
+    }
+
     // =========================================================================
     // EXPORT & SOCIAL SHARING ENGINE
     // =========================================================================
@@ -921,26 +941,26 @@ class SuiteViewModel(application: Application) : AndroidViewModel(application) {
     fun process4KUpscale() {
         val img = _inputImage.value ?: return
         _isUpscaling.value = true
-        _upscaleStats.value = "Initializing deep Lanczos filter..."
+        _upscaleStats.value = "Initializing Bilateral Anisotropic Super-Resolution (AEDI)..."
         viewModelScope.launch {
             try {
                 val startTime = System.currentTimeMillis()
                 delay(500) // Simulated setup time
-                _upscaleStats.value = "Interpolating pixels to 4K (3840p)..."
+                _upscaleStats.value = "Processing structural tensor matrices and sub-pixel edge orientations..."
                 
                 // Actual high performance upscaling & sharpening
                 val result = ImageProcessor.upscaleTo4K(img, sharpenAmount = 0.65f)
                 
                 val duration = System.currentTimeMillis() - startTime
                 _upscaledImage.value = result
-                _upscaleStats.value = "Completed in ${duration}ms! Resolution: 3840 x ${result.height}. Texture details enhanced, edge halos mitigated, noise suppressed locally."
+                _upscaleStats.value = "Completed in ${duration}ms! Resolution: 3840 x ${result.height}. True sub-pixel resolution enhanced via local structure tensors and bilateral guidance (no scaling halos)."
                 
                 // Save to History
                 repository.insertFile(
                     ProcessedFile(
                         name = "upscaled_4k_${System.currentTimeMillis() / 1000}.png",
                         type = "IMAGE",
-                        details = "4K Detail Upscaled (3840x${result.height})"
+                        details = "4K AEDI Super-Res (3840x${result.height})"
                     )
                 )
             } catch (e: Exception) {

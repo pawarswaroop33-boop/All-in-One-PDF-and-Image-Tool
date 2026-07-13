@@ -28,6 +28,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -320,158 +321,6 @@ fun DashboardScreen(viewModel: SuiteViewModel) {
                 }
             }
         }
-
-        // History logs
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "LOCAL FILE ARCHIVE",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        color = Color(0xFF6366F1),
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.sp
-                    )
-                )
-                if (unassignedFiles.isNotEmpty()) {
-                    TextButton(
-                        onClick = { viewModel.clearAllHistory() },
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFEF4444))
-                    ) {
-                        Icon(Icons.Default.DeleteSweep, contentDescription = "Clear all", modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Clear All")
-                    }
-                }
-            }
-        }
-
-        if (unassignedFiles.isEmpty()) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            Icons.Default.FolderOpen,
-                            contentDescription = "Empty",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "No files archived yet.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Exported files and edits will appear here permanently offline.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-        } else {
-            items(unassignedFiles) { file ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val icon = when (file.type) {
-                            "PDF" -> Icons.Default.PictureAsPdf
-                            "IMAGE" -> Icons.Default.Image
-                            "SLIDE_DECK" -> Icons.Default.Slideshow
-                            "SPREADSHEET" -> Icons.Default.GridOn
-                            else -> Icons.Default.Article
-                        }
-                        val tint = when (file.type) {
-                            "PDF" -> PinkColor
-                            "IMAGE" -> BlueColor
-                            "SLIDE_DECK" -> VioletColor
-                            "SPREADSHEET" -> OrangeColor
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(tint.copy(alpha = 0.15f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(icon, contentDescription = "Type", tint = tint, modifier = Modifier.size(24.dp))
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = file.name,
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = file.details,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                viewModel.exportHistoryFileToDownloads(context, file) { msg ->
-                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        ) {
-                            Icon(Icons.Default.FileDownload, contentDescription = "Export to local storage", tint = MaterialTheme.colorScheme.primary)
-                        }
-
-                        IconButton(
-                            onClick = {
-                                viewModel.shareHistoryFile(context, file) { msg ->
-                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        ) {
-                            Icon(Icons.Default.Share, contentDescription = "Share on social apps", tint = MaterialTheme.colorScheme.secondary)
-                        }
-
-                        IconButton(onClick = { viewModel.deleteHistoryItem(file.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -531,6 +380,8 @@ fun Animated3DButton(
                             isPressed = true
                             tryAwaitRelease()
                             isPressed = false
+                        },
+                        onTap = {
                             onClick()
                         }
                     )
@@ -610,6 +461,8 @@ fun Animated3DIconButton(
                             isPressed = true
                             tryAwaitRelease()
                             isPressed = false
+                        },
+                        onTap = {
                             onClick()
                         }
                     )
@@ -707,6 +560,8 @@ fun ActionGridCard(
                                 isPressed = true
                                 tryAwaitRelease()
                                 isPressed = false
+                            },
+                            onTap = {
                                 onClick()
                             }
                         )
@@ -1022,27 +877,32 @@ fun PdfEditorScreen(viewModel: SuiteViewModel) {
             
             Spacer(modifier = Modifier.height(10.dp))
             
-            // Immersive Canvas Board Desk Sheet
+            // Immersive Canvas Board Desk Sheet (Scrollable workspace to prevent layout distortion)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(bottom = 6.dp, end = 6.dp)
+                    .verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.Center
             ) {
-                // Realistic Desk Shadow for page canvas
                 Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .offset(x = 6.dp, y = 6.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.Black.copy(alpha = 0.08f))
-                )
-                
-                // Pure textured document paper face
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(16.dp))
+                        .size(360.dp, 540.dp)
+                ) {
+                    // Realistic Desk Shadow for page canvas
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .offset(x = 6.dp, y = 6.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.Black.copy(alpha = 0.08f))
+                    )
+                    
+                    // Pure textured document paper face
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(16.dp))
                         .background(
                             when (pdfCanvas.filterType) {
                                 "B&W" -> Color.White
@@ -1127,15 +987,22 @@ fun PdfEditorScreen(viewModel: SuiteViewModel) {
                         }
                         
                         val isSelected = selectedBlockId == block.id
+                        val density = androidx.compose.ui.platform.LocalDensity.current
                         
                         Box(
                             modifier = Modifier
-                                .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                                .offset {
+                                    with(density) {
+                                        IntOffset(offsetX.dp.roundToPx(), offsetY.dp.roundToPx())
+                                    }
+                                }
                                 .pointerInput(Unit) {
                                     detectDragGestures { change, dragAmount ->
                                         change.consume()
-                                        offsetX += dragAmount.x
-                                        offsetY += dragAmount.y
+                                        val dragDpX = dragAmount.x / density.density
+                                        val dragDpY = dragAmount.y / density.density
+                                        offsetX += dragDpX
+                                        offsetY += dragDpY
                                         viewModel.updateImageBlockPosition(block.id, offsetX, offsetY)
                                     }
                                 }
@@ -1218,14 +1085,22 @@ fun PdfEditorScreen(viewModel: SuiteViewModel) {
                         
                         val isSelected = selectedBlockId == block.id
                         
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        
                         Box(
                             modifier = Modifier
-                                .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                                .offset {
+                                    with(density) {
+                                        IntOffset(offsetX.dp.roundToPx(), offsetY.dp.roundToPx())
+                                    }
+                                }
                                 .pointerInput(Unit) {
                                     detectDragGestures { change, dragAmount ->
                                         change.consume()
-                                        offsetX += dragAmount.x
-                                        offsetY += dragAmount.y
+                                        val dragDpX = dragAmount.x / density.density
+                                        val dragDpY = dragAmount.y / density.density
+                                        offsetX += dragDpX
+                                        offsetY += dragDpY
                                         viewModel.updateTextBlockPosition(block.id, offsetX, offsetY)
                                     }
                                 }
@@ -1285,6 +1160,7 @@ fun PdfEditorScreen(viewModel: SuiteViewModel) {
                         }
                     }
                 }
+            }
             }
             
             // Floating Settings Panel hub for selected elements
@@ -1715,6 +1591,17 @@ fun ImageUpscalerScreen(viewModel: SuiteViewModel) {
                     containerColor = GreenColor,
                     modifier = Modifier.weight(1f)
                 )
+                Animated3DButton(
+                    text = "Download 4K",
+                    onClick = {
+                        viewModel.downloadBitmapToDevice(context, output!!, "upscaled_4k") { msg ->
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    icon = Icons.Default.FileDownload,
+                    containerColor = Color(0xFF6366F1),
+                    modifier = Modifier.weight(1f)
+                )
             } else if (input != null) {
                 Animated3DButton(
                     text = if (isUpscaling) "Upscaling..." else "Upscale to 4K",
@@ -1907,11 +1794,22 @@ fun BgRemoverScreen(viewModel: SuiteViewModel) {
                 )
                 if (output != null) {
                     Animated3DButton(
-                        text = "Save Transformed PNG",
+                        text = "Save to Vault",
                         onClick = { viewModel.saveBgRemovedToHistory() },
                         icon = Icons.Default.Save,
                         containerColor = GreenColor,
-                        modifier = Modifier.weight(1.5f)
+                        modifier = Modifier.weight(1.2f)
+                    )
+                    Animated3DButton(
+                        text = "Download",
+                        onClick = {
+                            viewModel.downloadBitmapToDevice(context, output!!, "nobg") { msg ->
+                                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        icon = Icons.Default.FileDownload,
+                        containerColor = Color(0xFF6366F1),
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -3155,6 +3053,8 @@ fun PdfCabinetScreen(viewModel: SuiteViewModel) {
     var showNewPdfInput by remember { mutableStateOf(false) }
     var newPdfName by remember { mutableStateOf("") }
 
+    var showFolderCreateDialog by remember { mutableStateOf(false) }
+
     // File launcher for importing external PDFs
     val pdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -3183,15 +3083,89 @@ fun PdfCabinetScreen(viewModel: SuiteViewModel) {
 
     val currentFolderName = breadcrumbs.lastOrNull()?.name ?: "Root Cabinet"
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+    if (showFolderCreateDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { 
+                showFolderCreateDialog = false
+                newFolderName = ""
+            },
+            title = {
+                Text(
+                    text = "Create Subfolder",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter a name for the new folder inside '${currentFolderName}':",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = newFolderName,
+                        onValueChange = { newFolderName = it },
+                        placeholder = { Text("e.g. Work, Study, Receipts") },
+                        modifier = Modifier.fillMaxWidth().testTag("folder_name_input"),
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color(0xFF10B981),
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        )
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newFolderName.isNotBlank()) {
+                            viewModel.createFolder(newFolderName, currentFolderId)
+                            newFolderName = ""
+                            showFolderCreateDialog = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
+                ) {
+                    Text("Create", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { 
+                        showFolderCreateDialog = false
+                        newFolderName = ""
+                    }
+                ) {
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            androidx.compose.material3.ExtendedFloatingActionButton(
+                onClick = { showFolderCreateDialog = true },
+                icon = { Icon(Icons.Default.CreateNewFolder, contentDescription = "Create New Folder", tint = Color.White) },
+                text = { Text("New Folder", color = Color.White, fontWeight = FontWeight.Black) },
+                containerColor = Color(0xFF10B981),
+                elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+                modifier = Modifier.testTag("new_folder_fab")
+            )
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .background(MaterialTheme.colorScheme.background)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
         // High density Header with back navigation
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -3622,8 +3596,7 @@ fun PdfCabinetScreen(viewModel: SuiteViewModel) {
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(Color(0xFF10B981).copy(alpha = 0.15f))
                                             .clickable { 
-                                                showNewFolderInput = !showNewFolderInput 
-                                                showNewPdfInput = false
+                                                showFolderCreateDialog = true
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -4025,6 +3998,7 @@ fun PdfCabinetScreen(viewModel: SuiteViewModel) {
             }
         }
     }
+    }
 }
 
 enum class ReadingFilter {
@@ -4348,7 +4322,38 @@ fun PdfViewerScreen(viewModel: SuiteViewModel) {
                         // High Performance Vertical Continuous List Viewport
                         LazyColumn(
                             state = lazyListState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    var totalDragX = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { totalDragX = 0f },
+                                        onDragEnd = {
+                                            if (totalDragX > 150f) {
+                                                // Swipe right -> Go to previous page!
+                                                if (activePageIndex > 0) {
+                                                    val target = activePageIndex - 1
+                                                    coroutineScope.launch {
+                                                        lazyListState.animateScrollToItem(target)
+                                                    }
+                                                }
+                                            } else if (totalDragX < -150f) {
+                                                // Swipe left -> Go to next page!
+                                                if (activePageIndex < pages.size - 1) {
+                                                    val target = activePageIndex + 1
+                                                    coroutineScope.launch {
+                                                        lazyListState.animateScrollToItem(target)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onDragCancel = { totalDragX = 0f },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            totalDragX += dragAmount
+                                        }
+                                    )
+                                },
                             contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -4412,30 +4417,40 @@ fun PdfViewerScreen(viewModel: SuiteViewModel) {
                                 }
                             }
 
-                            Card(
+                            // Vertically scrollable wrapper for horizontal page
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .fillMaxHeight(0.85f)
-                                    .shadow(if (readingFilter == ReadingFilter.SEPIA) 2.dp else 8.dp, RoundedCornerShape(6.dp)),
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
-                                shape = RoundedCornerShape(6.dp)
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                                contentAlignment = Alignment.Center
                             ) {
-                                if (bitmap != null) {
-                                    ZoomablePage(
-                                        bitmap = bitmap,
-                                        contentDescription = "Page ${pageIndex + 1}",
-                                        colorFilter = colorFilter,
-                                        modifier = Modifier.fillMaxSize(),
-                                        onSingleTap = { showUiControls = !showUiControls }
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(Color.White),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(color = Color(0xFF10B981))
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 16.dp)
+                                        .shadow(if (readingFilter == ReadingFilter.SEPIA) 2.dp else 8.dp, RoundedCornerShape(6.dp)),
+                                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    if (bitmap != null) {
+                                        ZoomablePage(
+                                            bitmap = bitmap,
+                                            contentDescription = "Page ${pageIndex + 1}",
+                                            colorFilter = colorFilter,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 400.dp, max = 1000.dp),
+                                            onSingleTap = { showUiControls = !showUiControls }
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(Color.White),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(color = Color(0xFF10B981))
+                                        }
                                     }
                                 }
                             }
