@@ -1,0 +1,6 @@
+{
+  "name": "DocuSmart",
+  "description": "A high-performance local tool suite for PDF editing, 4K image upscaling, background removal, OCR, format conversions, and PPT presentation management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
